@@ -1,0 +1,92 @@
+# scCNN preprocessing pipeline: one config for every step.
+# Each step reads its own section; Snakemake passes these values to the scripts as command-line arguments.
+
+# Default locations of the input files. Edit them for your machine.
+paths:
+  rna_h5ad: data/LitSeq.h5ad                 # Heart Cell Atlas v1 global object (CELLxGENE copy), md5 70a83d9727795c0254afc6f02d75b141
+  atac_h5ad: data/Adult_Peaks.h5ad           # Heart Cell Atlas v2, md5 40db36a9f3e5ba5f02173c0a5ee27abb
+  rna_samples: config/RNA_samples.tsv        # sample, bam, include, reason (header row)
+  fragments_tar: data/fragments.tar          # HCA v2 10x ARC fragments, one member per library
+  reference_dir: reference                   # filled by step 00
+  results: results
+  logs: logs                                 # one log per step, <NN>_<step>.log
+
+# Cores per job for the steps that use several. Snakemake gives the rule `threads`; on Slurm the executor turns
+# them into --cpus-per-task. Locally (profiles/local, cores 1) Snakemake lowers them to the cores available.
+threads:
+  rna_bam: 4                                 # step 03 samtools -@
+  rna_junctions: 4                           # step 05 samtools -@
+  windows: 4                                 # step 07, its pipes run side by side
+
+# Step 01 (scripts/01_RNA_barcodes.py)
+rna_barcodes:
+  targets:
+    EC: Endothelial                          # output name, then the coarse label used in cell_type_original
+  exclude_states: [EC10_CMC-like, EC9_FB-like, EC4_immune, EC8_ln, EC7_atria]   # contamination states, plus EC7_atria so that only vascular endothelial cells are kept (this drops 3,935 nuclei)
+
+# Step 02 (scripts/02_ATAC_barcodes.py)
+atac_barcodes:
+  targets:
+    EC: Endothelial cell                     # output name, then the HCA v2 label in cell_type
+  exclude_states: [EC10_CMC-like, EC4_immune, EC7_endocardial]   # contamination states, plus EC7_endocardial so that only vascular endothelial cells are kept (this drops 1,239 nuclei)
+  regions: [LV, RV, LA, RA, SP, AX]          # heart regions kept (region column)
+
+# Step 03 (scripts/03_RNA_bam.py)
+rna_bam:
+  exclude_flags: 4                           # unmapped reads, SAM flag 4 (SAM specification)
+
+# Step 04 (scripts/04_ATAC_fragments.py)
+atac_fragments:
+  cb_suffix: "-1"                            # 10x barcodes in fragments files end in -1
+  sort_mem: 4G                               # sort -S buffer
+
+# Step 00 (scripts/00_reference.sh): reference download and checks. The URLs answered HEAD requests with HTTP 200 on 11 Nov 2026.
+reference:
+  fasta: GENCODE release 32 primary assembly GRCh38   # matches the 10x ARC 2020-A reference used for the fragments
+  fasta_url: https://ftp.ebi.ac.uk/pub/databases/gencode/Gencode_human/release_32/GRCh38.primary_assembly.genome.fa.gz   # 844,691,642 bytes
+  gtf: GENCODE release 32 primary assembly annotation # same release as the FASTA
+  gtf_url: https://ftp.ebi.ac.uk/pub/databases/gencode/Gencode_human/release_32/gencode.v32.primary_assembly.annotation.gtf.gz   # 43,107,903 bytes
+  md5sums_url: https://ftp.ebi.ac.uk/pub/databases/gencode/Gencode_human/release_32/MD5SUMS   # GENCODE's own md5 list for the release; the FASTA and GTF .gz files are checked against it
+  # MD5SUMS lines on 11 Nov 2026: a08878cc9076dfa98908123e0069007f GRCh38.primary_assembly.genome.fa.gz, f660ce967d954fe704700ddc81ebf373 gencode.v32.primary_assembly.annotation.gtf.gz
+  blacklist: ENCODE hg38 blacklist v2        # doi:10.1038/s41598-019-45839-z
+  blacklist_url: https://raw.githubusercontent.com/Boyle-Lab/Blacklist/d0527cdea356bf57d30535b48783804ca8d21031/lists/hg38-blacklist.v2.bed.gz   # pinned to the last commit touching the file (13 Nov 2018), so the URL cannot change under us
+  blacklist_md5: 766848c2a632d1b9dd12fac98ce02bd3     # md5 of the unzipped BED; 636 regions, 227,162,400 bp (checked by streaming the file on 11 Nov 2026)
+
+# Step 05 (scripts/05_RNA_junctions.sh): splice junctions from the RNA BAM
+# Option spellings checked against regtools 1.0.0 in the scCNN_pipeline env on 11 Nov 2026. The usage text of
+# `regtools junctions extract` lists -a, -m, -M, -o, -r, -s (XS, RF, FR), -t, -b and one positional BAM. It does not
+# list intron-motif, but the binary accepts `-s intron-motif` with the FASTA as a second positional argument
+# (its strings include "Strandness mode 'intron-motif' requires a fasta file!"); tests/test_05_RNA_junctions.py runs it.
+rna_junctions:
+  mapq: 255                                  # samtools view -q; STAR gives MAPQ 255 only to unique alignments (STAR manual)
+  exclude_flags: 260                         # samtools view -F; unmapped 4 + secondary 256 (SAM specification)
+  strand: intron-motif                       # regtools -s; strand from the canonical intron motif in the FASTA (see note above)
+  anchor: 8                                  # regtools -a; default in the 1.0.0 usage text
+  min_intron: 70                             # regtools -m; default in the 1.0.0 usage text
+  max_intron: 500000                         # regtools -M; default in the 1.0.0 usage text
+  qc_chrom: chr21                            # read-strand QC on one chromosome; an empty string skips it
+
+# Window table (step 07)
+windows:
+  widths: [1000, 2000, 5000, 10000]          # WIDTHS
+  flank: 40                                  # FLANK: bp each side that must stay on the chromosome
+  chroms: '^chr([0-9]+|X)$'                  # CHROMS: model chromosomes
+
+# Windows report (step 08)
+windows_report:
+  rna_per_kb: "0,2,5,10"                     # --rna-per-kb default
+  atac_mean: "0,1,2,5"                       # --atac-mean default
+  choose: "2000,10,0.5"                      # width, RNA reads per kb, ATAC mean depth: the combination chosen for the training windows
+
+# Parquet chunks (step 09)
+chunks:
+  chunk: 1000000                             # --chunk: bases per chunk, a multiple of width
+  width: 2000                                # --width: window width of the window table
+  rna_per_kb: 10                             # --rna-per-kb: a window trains if rna_reads >= this x W / 1000
+  atac_mean: 0.5                             # --atac-mean: and atac_sum >= this x W
+  val_chrom: chr8                            # --val-chrom
+  test_chrom: chr9                           # --test-chrom
+
+# Training instances (step 10)
+training_instances:
+  size: 1000000                              # --size: bases per instance

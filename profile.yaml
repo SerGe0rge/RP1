@@ -1,0 +1,5 @@
+# Local profile for a laptop with 8 GB of memory: one job at a time on one core, so memory-hungry steps never overlap.
+# Run: snakemake --profile profiles/local
+cores: 1
+printshellcmds: True     # show each command as it runs
+rerun-incomplete: True   # redo a job whose outputs were left half written by an interrupted run
