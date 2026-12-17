@@ -20,8 +20,7 @@ flag and a loss mask. RNA and ATAC come from different nuclei, so they are paire
 7. [Choosing the window width and cut-offs](#choosing-the-window-width-and-cut-offs)
 8. [Training](#training)
 9. [Limitations](#limitations)
-10. [Repository structure](#repository-structure)
-11. [References](#references)
+10. [References](#references)
 
 
 ## Workflow
