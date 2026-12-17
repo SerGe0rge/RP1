@@ -1,6 +1,3 @@
-
-/Figure1A_Methods_Report.png
-
 # scCNN preprocessing pipeline
 
 A [Snakemake](https://snakemake.readthedocs.io) workflow that turns single-nucleus RNA and ATAC data from the adult
@@ -29,6 +26,7 @@ flag and a loss mask. RNA and ATAC come from different nuclei, so they are paire
 
 ## Workflow
 
+Figure1A_Methods_Report.png
 
 The RNA lane (purple) selects EC reads and extracts splice junctions. The ATAC lane (orange) selects EC fragments and
 computes per-base coverage. The shared steps (green) bring both together: step 07 counts reads, depth and splice sites
