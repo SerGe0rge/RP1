@@ -26,7 +26,7 @@ flag and a loss mask. RNA and ATAC come from different nuclei, so they are paire
 
 ## Workflow
 
-!Figure1A_Methods_Report.png
+![Pre-processing pipeline and final model architecture](Figure1A_Methods_Report.png)
 
 The RNA lane (purple) selects EC reads and extracts splice junctions. The ATAC lane (orange) selects EC fragments and
 computes per-base coverage. The shared steps (green) bring both together: step 07 counts reads, depth and splice sites
